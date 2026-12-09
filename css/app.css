@@ -887,6 +887,8 @@ input.gl-cb{width:15px;height:15px;margin:0;accent-color:var(--navy);cursor:poin
 /* ---- General Ledger CSV import panel (site 1.7.0) ---- */
 .btn.maroon.gli-tog.on{background:var(--maroon-d);box-shadow:inset 0 0 0 2px rgba(255,255,255,.35)}
 .gli{margin-bottom:18px}
+.btn.ghost.po-imptog.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+.po-imppanel{margin-bottom:18px}
 .gli-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px}
 .gli-drop.slim{padding:12px 14px}
 .gli-list{border:1px solid var(--line);border-radius:9px;overflow:hidden;margin-top:12px}

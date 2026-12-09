@@ -1846,8 +1846,7 @@ function paintPO(){
 
 
   var newBtn='<div class="actions"><button class="btn gold" id="po-newtoggle">＋ New Purchase Order</button>'
-    + '<button class="btn ghost" id="po-import">⤒ Import invoice PDF</button>'
-    + '<input type="file" id="po-impfile" accept="application/pdf,.pdf" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">'
+    + '<button class="btn ghost po-imptog'+(PO_IMP_OPEN?' on':'')+'" id="po-import" aria-expanded="'+(PO_IMP_OPEN?'true':'false')+'">⤒ Import invoice PDF</button>'
     + '<span class="pill">Next number: <b>'+esc(d.nextPO)+'</b>'
     + ' <button class="btn ghost" id="po-copynext" type="button" title="Copy next PO number" data-po="'+esc(d.nextPO)+'" style="padding:2px 8px;font-size:11px;width:auto;margin-left:6px">Copy</button></span></div>';
 
@@ -2119,6 +2118,7 @@ function wirePO(){
  * shows a review screen. Nothing reaches the sheet until Commit is pressed.
  * ------------------------------------------------------------------------ */
 var PO_IMP=null, PO_IMP_BUSY=false, PO_IMP_ERR=null;
+var PO_IMP_OPEN=false, PO_IMP_NOTE=null;   /* drop panel open; note about extra files set aside */
 var PO_PDFJS='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
 var PO_PDFJS_W='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 var PO_IMP_TERMS=['CREDIT CARD','NET 30','NET 15','NET 10','NET 60','PREPAID','COD'];
@@ -2538,10 +2538,22 @@ function poImpFail(e){
   PO_IMP_ERR=(e&&e.message)?e.message:String(e);
   paintPO();
 }
+/* Drop or pick: read the first PDF, say what was set aside. One invoice fills one PO. */
+function poImpTakeFiles(list){
+  var files=[], i; for(i=0;list&&i<list.length;i++) files.push(list[i]);
+  if(!files.length) return;
+  var pdfs=[], other=[];
+  for(i=0;i<files.length;i++) (/\.pdf$/i.test(files[i].name)?pdfs:other).push(files[i].name);
+  if(!pdfs.length){ PO_IMP_NOTE=null; PO_IMP_ERR='That is not a PDF.'; PO_IMP_OPEN=false; paintPO(); return; }
+  var first=null; for(i=0;i<files.length;i++) if(/\.pdf$/i.test(files[i].name)){ first=files[i]; break; }
+  var aside=pdfs.slice(1).concat(other);
+  PO_IMP_NOTE=aside.length ? ('Set aside '+aside.length+' other file'+(aside.length===1?'':'s')+' ('+aside.join(', ')+') — one invoice at a time. Drop '+(aside.length===1?'it':'them')+' after you commit this one.') : null;
+  poImpOnFile(first);
+}
 function poImpOnFile(file){
   if(!file) return;
   if(!/\.pdf$/i.test(file.name)){ PO_IMP_ERR='That is not a PDF.'; paintPO(); return; }
-  PO_IMP_ERR=null; PO_IMP=null; PO_IMP_BUSY=true; paintPO();
+  PO_IMP_ERR=null; PO_IMP=null; PO_IMP_BUSY=true; PO_IMP_OPEN=false; paintPO();
   poImpLoad(function(){
     var fr=new FileReader();
     fr.onload=function(){
@@ -2581,7 +2593,15 @@ function poImpCard(){
   if(PO_IMP_BUSY) return '<div class="card pad" style="margin-bottom:18px"><div class="miniload"><div class="spin"></div>Reading the invoice…</div></div>';
   if(PO_IMP_ERR) return '<div class="card pad" style="margin-bottom:18px"><div class="flash err">'+esc(PO_IMP_ERR)+'</div>'
     + '<div class="actions" style="margin-top:10px"><button class="btn ghost" id="poimp-close">Close</button></div></div>';
-  if(!PO_IMP) return '';
+  if(!PO_IMP){
+    if(!PO_IMP_OPEN) return '';
+    return '<div class="card pad po-imppanel" id="poimp-panel">'
+      + '<div class="gli-head"><div class="section-title" style="margin:0">Import a vendor invoice</div><button class="btn sm ghost" id="poimp-panelclose">Close</button></div>'
+      + '<label class="ml-drop" id="poimp-drop"><input type="file" id="po-impfile" accept="application/pdf,.pdf" multiple style="display:none">'
+      + '<div><strong>Drop the invoice PDF here</strong><br><span class="hint">or tap to choose — Aircraft Spruce or any vendor · one invoice at a time</span></div></label>'
+      + '<div class="hint" style="margin-top:8px">The PO number is read off the invoice if it’s printed there; otherwise it files as the next number. Nothing is written until you review and commit.</div>'
+      + '</div>';
+  }
 
   var p=PO_IMP.parsed, i;
   var ok=poImpVerified(), sum=poImpSum();
@@ -2671,7 +2691,7 @@ function poImpCard(){
     + '<span class="hint" id="poimp-hint"></span></div>';
 
   return '<div class="card pad" id="poimp-card" style="margin-bottom:18px">'
-    + head + banner + warn
+    + head + banner + (PO_IMP_NOTE?'<div class="flash busy" style="margin-top:8px">'+esc(PO_IMP_NOTE)+'</div>':'') + warn
     + '<div class="poimp-cols">'+read+form+'</div>'
     + itemsTbl + acts + '</div>';
 }
@@ -2705,13 +2725,23 @@ function poImpGate(){
 }
 
 function poImpWire(){
-  var openBtn=$('#po-import'), input=$('#po-impfile');
-  if(openBtn&&input){
-    openBtn.onclick=function(){ input.value=''; input.click(); };
-    input.onchange=function(){ poImpOnFile(this.files&&this.files[0]); };
+  var openBtn=$('#po-import'), input=$('#po-impfile'), drop=$('#poimp-drop');
+  if(openBtn) openBtn.onclick=function(){
+    if(PO_IMP_BUSY) return;
+    if(PO_IMP && !confirm('Discard the invoice you are reviewing?')) return;
+    PO_IMP=null; PO_IMP_ERR=null; PO_IMP_NOTE=null;
+    PO_IMP_OPEN=!PO_IMP_OPEN; paintPO();
+  };
+  if(input) input.onchange=function(){ poImpTakeFiles(this.files); this.value=''; };
+  if(drop){
+    drop.ondragover=function(e){ e.preventDefault(); drop.classList.add('over'); };
+    drop.ondragleave=function(){ drop.classList.remove('over'); };
+    drop.ondrop=function(e){ e.preventDefault(); drop.classList.remove('over'); poImpTakeFiles(e.dataTransfer&&e.dataTransfer.files); };
   }
+  var pclose=$('#poimp-panelclose');
+  if(pclose) pclose.onclick=function(){ PO_IMP_OPEN=false; paintPO(); };
   var close=$('#poimp-close');
-  if(close) close.onclick=function(){ PO_IMP=null; PO_IMP_ERR=null; paintPO(); };
+  if(close) close.onclick=function(){ PO_IMP=null; PO_IMP_ERR=null; PO_IMP_NOTE=null; paintPO(); };
   if(!PO_IMP) return;
 
   var f=['po','vendor','wo','status','date','ship','tax'];
@@ -2762,7 +2792,7 @@ function poImpWire(){
     commit.disabled=true; commit.textContent='Committing…';
     google.script.run
       .withSuccessHandler(function(d){
-        PO_CACHE=d; PO_IMP=null; PO_IMP_ERR=null;
+        PO_CACHE=d; PO_IMP=null; PO_IMP_ERR=null; PO_IMP_NOTE=null;
         PO_MSG='✓ Imported invoice into PO '+(d.createdPO||payload.poNumber)+' for '+payload.vendor+'.';
         paintPO();
       })
