@@ -2116,6 +2116,8 @@ function wirePO(){
  * Reads a vendor invoice PDF in the browser with PDF.js, using each text
  * item's x/y so column-positional layouts (Aircraft Spruce) survive, then
  * shows a review screen. Nothing reaches the sheet until Commit is pressed.
+ * Every page is read (site 1.7.11): pages stack top to bottom as one tall page,
+ * so items and totals that spill onto page 2+ are kept.
  * ------------------------------------------------------------------------ */
 var PO_IMP=null, PO_IMP_BUSY=false, PO_IMP_ERR=null;
 var PO_IMP_OPEN=false, PO_IMP_NOTE=null;   /* drop panel open; note about extra files set aside */
@@ -2164,6 +2166,34 @@ function poImpRows(items){
   }
   return rows;
 }
+/* ---- every page -> one list of rows, page 1 on top (site 1.7.11) ----
+ * Each later page's y is shifted down by the height of the pages above it, so the
+ * parsers see one continuous invoice. Rows on later pages that repeat a page-1 row
+ * word for word with no money in them (letterhead, column headings printed again)
+ * and "Page 2 of 3" / "Continued" lines are dropped so they can't join an item. */
+function poImpReadAll(doc,done,fail){
+  var n=doc.numPages||1, p=1, off=0, out=[], firstKeys={};
+  var PAGE_LINE=/^\s*(?:PAGE\s*\d+(?:\s*(?:OF|\/)\s*\d+)?|\(?\s*(?:CONTINUED|CONT'?D)\b.{0,30})\s*$/i;
+  function step(){
+    if(p>n){ done(out); return; }
+    doc.getPage(p).then(function(pg){
+      var v=pg.view||[0,0,612,792], h=(v[3]-v[1])||792;
+      return pg.getTextContent().then(function(tc){
+        var rows=poImpRows(tc.items), i, r, k;
+        for(i=0;i<rows.length;i++){
+          r=rows[i]; k=poImpKey(r.text);
+          if(PAGE_LINE.test(r.text)) continue;
+          if(p===1){ if(k.length>=6) firstKeys[k]=1; }
+          else if(k.length>=6 && firstKeys[k] && !/\d\.\d{2}/.test(r.text)) continue;
+          r.y=Math.round((r.y-off)*100)/100; r.page=p;
+          out.push(r);
+        }
+        off+=h; p++; step();
+      });
+    })['catch'](fail);
+  }
+  step();
+}
 function poImpNum(s){ var x=parseFloat(String(s).replace(/[^0-9.\-]/g,'')); return isFinite(x)?x:0; }
 function poImpFind(rows,re){ for(var i=0;i<rows.length;i++) if(re.test(rows[i].text)) return i; return -1; }
 function poImpNext(rows,i){ for(var n=i+1;n<rows.length;n++) if(rows[n].text.replace(/\s/g,'')) return rows[n]; return null; }
@@ -2191,7 +2221,7 @@ function poImpSplitPart(desc, spruce){
   var s=String(desc||'').replace(/\s+/g,' ').replace(/^\s+|\s+$/g,''), w=s.split(' '), i, pick=-1;
   /* a labelled number (SKU: D3705, P/N 123-4, Part # AB12) beats any guess */
   var lm=s.match(/(?:^|\s)(?:SKU|P\/N|PN|PART\s*(?:NO\.?|NUMBER|#)|ITEM\s*(?:NO\.?|#)|MFR\s*#?)\s*[:#]?\s*([A-Z0-9][A-Z0-9\-\/\.]*[A-Z0-9])(?=\s|$)/i);
-  if(lm && /\d/.test(lm[1])) return {part:lm[1], desc:(s.slice(0,lm.index)+' '+s.slice(lm.index+lm[0].length)).replace(/\s+/g,' ').replace(/^\s+|\s+$/g,'')};
+  if(lm && (/\d/.test(lm[1]) || /^\s*(?:SKU|P\/N)\b/i.test(lm[0]))) return {part:lm[1], desc:(s.slice(0,lm.index)+' '+s.slice(lm.index+lm[0].length)).replace(/\s+/g,' ').replace(/^\s+|\s+$/g,'')};
   if(w.length<2) return {part:'',desc:s};
   /* Aircraft Spruce: their own Part# (13-24416, 04-00614-25) wins over a MFR model number like PEN2530 */
   if(spruce) for(i=0;i<w.length;i++) if(/^\d{2}-\d{4,6}(-[A-Z0-9]+)?$/i.test(w[i])){ pick=i; break; }
@@ -2239,10 +2269,15 @@ function poImpSpruce(rows){
   }
   if(!o.items.length) o.warnings.push('No line items could be read.');
 
-  i=poImpFind(rows,/SUBTOTAL[\s\S]*BALANCE\s*DUE/i);
+  /* multi-page invoices can print the totals heading on every page; use the last one that has figures */
+  i=-1; var nums=[], tr, tn, ti;
+  for(ti=0;ti<rows.length;ti++){
+    if(!/SUBTOTAL[\s\S]*BALANCE\s*DUE/i.test(rows[ti].text)) continue;
+    tr=poImpNext(rows,ti); tn=tr?(tr.text.match(/[\d,]+\.\d{2}/g)||[]):[];
+    if(i<0 || tn.length===6){ i=ti; nums=tn; }
+  }
   if(i<0) o.warnings.push('Could not find the totals row.');
   else{
-    var tr=poImpNext(rows,i), nums=tr?(tr.text.match(/[\d,]+\.\d{2}/g)||[]):[];
     if(nums.length!==6) o.warnings.push('Expected six totals, read '+nums.length+'.');
     else{
       o.subtotal=poImpNum(nums[0]); o.tax=poImpNum(nums[1]); o.misc=poImpNum(nums[2]);
@@ -2309,13 +2344,18 @@ function poImpGeneric(rows){
   var all=''; for(i=0;i<rows.length;i++) all+=rows[i].text+'\n';
   var flat=all.replace(/\s+/g,' ');
 
-  /* vendor: a known vendor name anywhere, else the first short line */
-  var known=(typeof PO_CACHE!=='undefined'&&PO_CACHE&&PO_CACHE.vendors)||[];
-  for(i=0;i<known.length&&!o.vendor;i++){
-    var nm=String(known[i].name||known[i]||'');
-    if(nm && flat.toUpperCase().indexOf(nm.toUpperCase())>=0){ o.vendor=nm; o.vendorKnown=true; }
+  /* vendor: a known vendor name anywhere, else the first short line.
+     Known = the Vendors tab plus every vendor already on a PO (site 1.7.11), matched as whole
+     words with punctuation ignored, so "Doc's Diesel" / "Docs Diesel" both hit. */
+  function vNorm(x){ return ' '+String(x||'').toUpperCase().replace(/['\u2019]/g,'').replace(/[^A-Z0-9]+/g,' ').replace(/^\s+|\s+$/g,'')+' '; }
+  var known=[], seenV={}, pc=(typeof PO_CACHE!=='undefined'&&PO_CACHE)||{}, src=(pc.vendors||[]).concat(pc.rows||[]), flatN=vNorm(flat);
+  for(i=0;i<src.length;i++){
+    var nm=String((src[i]&&(src[i].name||src[i].vendor))||(typeof src[i]==='string'?src[i]:'')).replace(/^\s+|\s+$/g,''), nk=vNorm(nm);
+    if(nk.replace(/\s/g,'').length>=4 && !seenV[nk]){ seenV[nk]=1; known.push({name:nm,key:nk}); }
   }
-  if(!o.vendor){ for(i=0;i<rows.length;i++){ t=rows[i].text.replace(/^\s+|\s+$/g,''); if(t && t.length<48 && !/INVOICE|PAGE|DATE|ORDER|RECEIPT|NUMBER|PURCHASE|BILL|SHIP|CUSTOMER|^\d|#|\d{4,}/i.test(t) && !poImpDateUS(t)){ o.vendor=t; break; } } }
+  for(i=0;i<known.length&&!o.vendor;i++) if(flatN.indexOf(known[i].key)>=0){ o.vendor=known[i].name; o.vendorKnown=true; }
+  /* first short line: never a wrapped fragment ("business days)") — must start with a capital or digit-free word and have balanced brackets */
+  if(!o.vendor){ for(i=0;i<rows.length;i++){ t=rows[i].text.replace(/^\s+|\s+$/g,''); if(t && t.length<48 && !/^[a-z(]/.test(t) && (t.split('(').length===t.split(')').length) && !/\d\.\d{2}|\bITEMS?\b|\bQTY\b|PRICE|TOTAL|AMOUNT|DESCRIPTION|\bSKU\b|PAYMENT|ADDRESS/i.test(t) && !/INVOICE|PAGE|DATE|ORDER|RECEIPT|NUMBER|PURCHASE|BILL|SHIP|CUSTOMER|^\d|#|\d{4,}/i.test(t) && !poImpDateUS(t)){ o.vendor=t; break; } } }
 
   /* PO number: his own numbering shape anywhere on the page beats any label */
   m=flat.match(/\bCJ[\s\-]*(20\d{2})[\s\-]*(\d{3})\b/i);
@@ -2559,9 +2599,9 @@ function poImpOnFile(file){
     fr.onload=function(){
       try{
         window.pdfjsLib.getDocument({data:new Uint8Array(fr.result)}).promise
-          .then(function(doc){ return doc.getPage(1).then(function(pg){ return pg.getTextContent(); }); })
-          .then(function(tc){
-            var p=poImpParse(poImpRows(tc.items));
+          .then(function(doc){ return new Promise(function(res,rej){ poImpReadAll(doc,res,rej); }); })
+          .then(function(rows){
+            var p=poImpParse(rows);
             p.fileName=file.name;
             PO_IMP=poImpSeed(p); PO_IMP_BUSY=false; paintPO();
           })['catch'](poImpFail);
