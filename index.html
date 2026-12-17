@@ -48,6 +48,7 @@ document.write('<script src="config.js?_=' + Date.now() + '"><\/script>');
 (function(){
   var v = encodeURIComponent((window.CJ_CONFIG && window.CJ_CONFIG.siteVersion) || Date.now());
   document.write('<script src="js/api.js?v=' + v + '"><\/script>');
+  document.write('<script src="js/docs.js?v=' + v + '"><\/script>');
   document.write('<script src="js/app.js?v=' + v + '"><\/script>');
   document.write('<script src="js/bench.js?v=' + v + '"><\/script>');
 })();

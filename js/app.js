@@ -107,6 +107,7 @@ var NAV_ADMIN=[
   ['coa','☰','Chart of Accounts'],
   ['vendors','⚑','Vendor Rules'],
   ['po','◨','Purchase Orders'],
+  ['docs','⛽',"Doc's Diesel"],
   ['bench','⬢','Bench Stock'],
   ['pay','$','Payroll'],
   ['cal','🔧','CTK'],
@@ -121,7 +122,7 @@ var NAV_CREW=[
   ['cal','🔧','CTK']
 ];
 var NAV=NAV_ADMIN;
-var VIEW_TITLE={dashboard:'Dashboard',entry:'New Transaction',ledger:'General Ledger',tbx:'TBX Invoice Summary',pl:'Income Statement (P&L)',bs:'Balance Sheet',equity:'Member Equity',coa:'Chart of Accounts',vendors:'Vendor Rules',po:'Purchase Orders',bench:'Bench Stock',clock:'Time Clock',pay:'Payroll',cal:'CTK — Calibrated Tool Kit',venmo:'Venmo Fee Calculator',mileage:'Mileage Log',mr:'Missing Receipt Affidavit'};
+var VIEW_TITLE={docs:"Doc's Diesel",dashboard:'Dashboard',entry:'New Transaction',ledger:'General Ledger',tbx:'TBX Invoice Summary',pl:'Income Statement (P&L)',bs:'Balance Sheet',equity:'Member Equity',coa:'Chart of Accounts',vendors:'Vendor Rules',po:'Purchase Orders',bench:'Bench Stock',clock:'Time Clock',pay:'Payroll',cal:'CTK — Calibrated Tool Kit',venmo:'Venmo Fee Calculator',mileage:'Mileage Log',mr:'Missing Receipt Affidavit'};
 
 var SIDE_NARROW=false;
 try{ SIDE_NARROW = (localStorage.getItem('cj_side')==='1'); }catch(e){}
@@ -168,7 +169,7 @@ function buildShell(){
 }
 
 
-var VIEWS={dashboard:vDashboard,entry:vEntry,ledger:vLedger,tbx:vTBX,pl:vPL,bs:vBS,equity:vEquity,coa:vCOA,vendors:vVendors,po:vPO,bench:vBench,clock:vClock,pay:vPay,cal:vCal,venmo:vVenmo,mileage:vMileage,mr:vMR};
+var VIEWS={dashboard:vDashboard,entry:vEntry,ledger:vLedger,tbx:vTBX,pl:vPL,bs:vBS,equity:vEquity,coa:vCOA,vendors:vVendors,po:vPO,docs:vDocs,bench:vBench,clock:vClock,pay:vPay,cal:vCal,venmo:vVenmo,mileage:vMileage,mr:vMR};
 function render(v){
   if(isCrew() && !CREW_VIEWS[v]) v='clock';
   if(current && current!==v && !RENDER_BACK) VIEW_HIST.push(current);
@@ -192,6 +193,7 @@ function render(v){
   if(v==='coa') loadCOA();
   if(v==='cal') loadCal();
   if(v==='po') loadPO();
+  if(v==='docs') loadDocs();
   if(v==='pay') loadPay();
   if(v==='mileage') loadMileage();
   if(v==='venmo') wireVenmo();
