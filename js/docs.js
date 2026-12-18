@@ -26,15 +26,16 @@ var DD_NEW_ACCTS = [
   { code:'4400', name:DD_SALES, type:'Income', normal:'Credit', stmt:'Income Statement', desc:"Sales of Doc's Diesel products" },
   { code:'5024', name:DD_PROMO, type:'Expense', normal:'Debit', stmt:'Income Statement', desc:"Free items handed out to promote the business" }
 ];
-/* Known parts. list = Doc's price for ONE single (pack price / pack size). */
+/* Known parts. list = Doc's price for ONE single (pack price / pack size).
+   sell = your price for one, from your Ram Cummins Parts For Sale flyer (Dec 2026). */
 var DD_CAT = {
-  'D3705':               { d:'Cabin air filter, Ram 6.7L/3.0L Cummins 2010-2026',      list:16.39,  pack:1 },
-  'DGF410':              { d:'Fuel/water separator, Ram 6.7L Cummins 2013-2018',       list:32.79,  pack:1 },
-  'DGF430':              { d:'Fuel/water separator, Ram 6.7L/3.0L Cummins 2019-2024',  list:34.43,  pack:1 },
-  'D804418':             { d:'CCV filter, Ram 6.7L Cummins 2007.5-2024',               list:67.99,  pack:1 },
-  'DPA6314-6':           { d:'Engine air filter, Ram 6.7L Cummins 2007-2027',          list:26.51,  pack:6 },
-  'D5335-12':            { d:'Oil filter, Ram 6.7L/5.9L Cummins 1989-2024',            list:11.68,  pack:12 },
-  'DOCSC247TREAT16OZ-2': { d:'24/7 Diesel Treatment + Cetane Boost 16 oz',             list:18.45,  pack:2 },
+  'D3705':               { d:'Cabin air filter, Ram 6.7L/3.0L Cummins 2010-2026',      list:16.39,  pack:1, sell:18 },
+  'DGF410':              { d:'Fuel/water separator, Ram 6.7L Cummins 2013-2018',       list:32.79,  pack:1, sell:38 },
+  'DGF430':              { d:'Fuel/water separator, Ram 6.7L/3.0L Cummins 2019-2024',  list:34.43,  pack:1, sell:38 },
+  'D804418':             { d:'CCV filter, Ram 6.7L Cummins 2007.5-2024',               list:67.99,  pack:1, sell:80 },
+  'DPA6314-6':           { d:'Engine air filter, Ram 6.7L Cummins 2007-2027',          list:26.51,  pack:6, sell:30 },
+  'D5335-12':            { d:'Oil filter, Ram 6.7L/5.9L Cummins 1989-2024',            list:11.68,  pack:12, sell:13 },
+  'DOCSC247TREAT16OZ-2': { d:'24/7 Diesel Treatment + Cetane Boost 16 oz',             list:18.45,  pack:2, sell:22 },
   'DDWRENCH12':          { d:'Adjustable oil filter wrench',                           list:13.59,  pack:1 },
   'DDAIRFRESHVAN':       { d:'Air freshener',                                          list:3.39,   pack:1 },
   'HOL26DEERCAMPFORLG':  { d:'Deer Camp hoodie, L',                                    list:40.99,  pack:1 },
@@ -110,7 +111,8 @@ function ddState(){
 }
 function ddAvg(s){ return s && s.qty>0 ? s.value/s.qty : 0; }
 function ddSalesList(st){ var a=[]; for(var k in st.sales) a.push(st.sales[k]); a.sort(function(x,y){ return x.date<y.date?1:x.date>y.date?-1:0; }); return a; }
-function ddPrice(st, sku){ var lp=st.lastPrice[sku]; if(lp) return lp.price; var c=DD_CAT[sku]; return c?c.list:''; }
+function ddSell(sku){ var c=DD_CAT[sku]; return c?(c.sell!=null?c.sell:c.list):''; }
+function ddPrice(st, sku){ var c=DD_CAT[sku]; if(c&&c.sell!=null) return c.sell; var lp=st.lastPrice[sku]; if(lp) return lp.price; return c?c.list:''; }
 
 /* ---- view ---- */
 function vDocs(){
@@ -185,10 +187,10 @@ function paintDocs(){
   if(DD.panel==='recv') h+=ddRecvPanel(st);
   if(DD.panel==='adj')  h+=ddAdjPanel(st);
   /* stock table */
-  h+='<div class="section-title">Stock on hand</div><div class="card scroll"><table class="tb"><thead><tr><th>Part</th><th>Description</th><th class="num">On hand</th><th class="num">Cost each</th><th class="num">Doc’s list each</th><th class="num">Value</th><th></th></tr></thead><tbody>';
+  h+='<div class="section-title">Stock on hand</div><div class="card scroll"><table class="tb"><thead><tr><th>Part</th><th>Description</th><th class="num">On hand</th><th class="num">Cost each</th><th class="num">Your price each</th><th class="num">Value</th><th></th></tr></thead><tbody>';
   if(!skus.length) h+='<tr><td colspan="7" style="text-align:center;padding:20px;color:var(--muted)">Nothing stocked yet. Use <b>Stock from a PO</b> to bring in an order.</td></tr>';
   for(var j=0;j<skus.length;j++){ var k=skus[j], x=st.stock[k], c=DD_CAT[k];
-    h+='<tr><td style="font-weight:700;white-space:nowrap">'+esc(k)+'</td><td>'+esc(ddDesc(k,x.desc))+'</td><td class="num"'+(x.qty<0?' style="color:#a83c2a;font-weight:700"':'')+'>'+x.qty+'</td><td class="num">'+money(ddAvg(x))+'</td><td class="num">'+(c?money(c.list):'')+'</td><td class="num">'+money(x.value)+'</td>'
+    h+='<tr><td style="font-weight:700;white-space:nowrap">'+esc(k)+'</td><td>'+esc(ddDesc(k,x.desc))+'</td><td class="num"'+(x.qty<0?' style="color:#a83c2a;font-weight:700"':'')+'>'+x.qty+'</td><td class="num">'+money(ddAvg(x))+'</td><td class="num">'+(c?money(ddSell(k)):'')+'</td><td class="num">'+money(x.value)+'</td>'
       +'<td style="white-space:nowrap">'+(x.qty>0&&!miss.length?'<button class="btn sm'+(DD.row&&DD.row.sku===k&&DD.row.mode==='sold'?' gold':'')+' dd-q" data-sku="'+esc(k)+'" data-mode="sold">Sold</button> <button class="btn sm'+(DD.row&&DD.row.sku===k&&DD.row.mode==='truck'?' gold':' ghost')+' dd-q" data-sku="'+esc(k)+'" data-mode="truck">Personal Use</button> <button class="btn sm'+(DD.row&&DD.row.sku===k&&DD.row.mode==='give'?' gold':' ghost')+' dd-q" data-sku="'+esc(k)+'" data-mode="give">Marketing</button>':'')+'</td></tr>';
     if(DD.row&&DD.row.sku===k) h+='<tr><td colspan="7" style="background:#fafbfc">'+ddQuickPanel(st)+'</td></tr>'; }
   h+='</tbody></table></div>';
@@ -330,7 +332,7 @@ function ddSellPanel(st){
   var dr=S.into==='ar'?((ddAcct('1200')||{}).name||'Accounts Receivable'):S.into;
   h+='<div class="preview"><div class="ln"><span>'+esc(dr)+'</span><span class="dr">Debit '+money(tot)+'</span></div><div class="ln"><span>'+esc(DD_SALES)+'</span><span class="cr">Credit '+money(tot)+'</span></div>'
     +'<div class="ln"><span>Cost of Goods Sold</span><span class="dr">Debit '+money(cost)+'</span></div><div class="ln"><span>'+esc(DD_INV)+'</span><span class="cr">Credit '+money(cost)+'</span></div></div>'
-    +'<div class="hint" style="margin-top:8px">Margin on this sale: '+money(tot-cost)+(tot>0?' ('+Math.round((tot-cost)/tot*100)+'%)':'')+'. Price fills in from your last sale of that part, or Doc’s list price.</div>'
+    +'<div class="hint" style="margin-top:8px">Margin on this sale: '+money(tot-cost)+(tot>0?' ('+Math.round((tot-cost)/tot*100)+'%)':'')+'. Price fills in from your price list, or your last sale of that part, or Doc’s list price.</div>'
     +(bad?'<div class="flash err" style="margin-top:10px">'+esc(bad)+'</div>':'');
   var ok=!bad && tot>0; for(var m=0;m<S.lines.length;m++) if(!S.lines[m].sku||!(Number(S.lines[m].qty)>0)) ok=false;
   return h+'<div style="margin-top:14px;display:flex;gap:10px"><button class="btn" id="dd-s-post"'+(ok?'':' disabled')+'>Record sale</button><button class="btn ghost" id="dd-close" type="button">Close</button></div></div>';
