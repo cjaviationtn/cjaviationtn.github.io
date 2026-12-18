@@ -111,6 +111,9 @@ function ddState(){
 }
 function ddAvg(s){ return s && s.qty>0 ? s.value/s.qty : 0; }
 function ddSalesList(st){ var a=[]; for(var k in st.sales) a.push(st.sales[k]); a.sort(function(x,y){ return x.date<y.date?1:x.date>y.date?-1:0; }); return a; }
+/* Venmo's fee on a Venmo sale, at the Standard rate the Venmo Fee calculator uses. Cash and not-paid-yet sales have none.
+   It only lowers the margin shown here; it posts nothing. */
+function ddFee(pay, amt){ if(!/venmo/i.test(String(pay||'')) || !(amt>0)) return 0; var f=(typeof VM_FEES!=='undefined'&&VM_FEES&&VM_FEES.standard)||{pct:0.019, flat:0.10}; return ddR2(amt*f.pct+f.flat); }
 function ddSell(sku){ var c=DD_CAT[sku]; return c?(c.sell!=null?c.sell:c.list):''; }
 function ddPrice(st, sku){ var c=DD_CAT[sku]; if(c&&c.sell!=null) return c.sell; var lp=st.lastPrice[sku]; if(lp) return lp.price; return c?c.list:''; }
 
@@ -171,7 +174,7 @@ function paintDocs(){
   for(var s in st.stock){ var it=st.stock[s]; valueAll+=it.value; if(Math.abs(it.qty)<1e-9) continue; units+=it.qty; value+=it.value; skus.push(s); }
   skus.sort();
   var ym=ddToday().slice(0,7), sold=0, cost=0, sales=ddSalesList(st);
-  for(var i=0;i<sales.length;i++) if(sales[i].date.slice(0,7)===ym){ sold+=sales[i].amount; cost+=(st.costs[sales[i].id]||0); }
+  for(var i=0;i<sales.length;i++) if(sales[i].date.slice(0,7)===ym){ sold+=sales[i].amount; cost+=(st.costs[sales[i].id]||0)+ddFee(sales[i].pay, sales[i].amount); }
   var mon=new Date().toLocaleDateString('en-US',{month:'long'});
   h+='<div class="grid g4" style="margin-bottom:6px">'
     +tile('navy','On hand',String(units),skus.length+' part'+(skus.length===1?'':'s'))
@@ -205,7 +208,7 @@ function paintDocs(){
     for(var q=0;q<sa.lines.length;q++) items.push(sa.lines[q].qty+' × '+sa.lines[q].sku);
     var fr=st.free[sa.id]||[]; for(var q2=0;q2<fr.length;q2++) items.push(fr[q2].qty+' × '+fr[q2].sku+' free');
     var cg=st.costs[sa.id];
-    h+='<tr><td style="white-space:nowrap">'+esc(ddPretty(sa.date))+'</td><td>'+esc(sa.who||'—')+'</td><td>'+esc(items.join(', '))+'</td><td>'+esc(sa.pay||'')+'</td><td class="num">'+money(sa.amount)+'</td><td class="num">'+(cg!=null?money(sa.amount-cg):'')+'</td></tr>'; }
+    h+='<tr><td style="white-space:nowrap">'+esc(ddPretty(sa.date))+'</td><td>'+esc(sa.who||'—')+'</td><td>'+esc(items.join(', '))+'</td><td>'+esc(sa.pay||'')+'</td><td class="num">'+money(sa.amount)+'</td><td class="num">'+(cg!=null?money(sa.amount-cg-ddFee(sa.pay, sa.amount)):'')+'</td></tr>'; }
   h+='</tbody></table></div>';
   /* stock movements */
   if(st.moves.length){
@@ -356,14 +359,14 @@ function ddQuickPanel(st){
   var h='<div style="padding:6px 2px">';
   if(R.mode==='sold'){
     var po=''; for(var i=0;i<DD_PAY.length;i++) po+='<option'+(R.pay===DD_PAY[i]?' selected':'')+'>'+esc(DD_PAY[i])+'</option>';
-    var tot=ddR2(q*(Number(R.price)||0));
+    var tot=ddR2(q*(Number(R.price)||0)), fee=ddFee(R.pay, tot);
     h+='<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">'
       +'<div style="width:70px"><label>Qty</label><input id="dd-q-qty" type="number" min="1" step="1" value="'+esc(R.qty)+'"></div>'
       +'<div style="width:100px"><label>Price each</label><input id="dd-q-price" type="number" min="0" step="0.01" value="'+esc(R.price)+'"></div>'
       +'<div style="width:130px"><label>Paid by</label><select id="dd-q-pay">'+po+'</select></div>'
       +'<div style="width:150px"><label>Sold to</label><input id="dd-q-who" value="'+esc(R.who)+'" placeholder="Optional"></div>'
       +'<div style="width:150px"><label>Date</label><input type="date" id="dd-q-date" value="'+esc(R.date)+'"></div></div>'
-      +'<div class="hint" style="margin-top:8px">Sale '+money(tot)+', cost '+money(ddR2(q*e))+', margin '+money(ddR2(tot-q*e))+'. It waits in Accounts Receivable until the payment comes in with your Venmo or bank import; put that payment in Accounts Receivable so it isn’t counted twice.</div>';
+      +'<div class="hint" style="margin-top:8px">Sale '+money(tot)+', cost '+money(ddR2(q*e))+(fee?', Venmo fee about '+money(fee):'')+', margin '+money(ddR2(tot-q*e-fee))+'. It waits in Accounts Receivable until the payment comes in with your Venmo or bank import; put that payment in Accounts Receivable so it isn’t counted twice.</div>';
   } else if(R.mode==='give'){
     var sl=ddSalesList(st), lo='<option value="">Not with an order</option>';
     for(var g=0;g<sl.length&&g<20;g++){ var it=[]; for(var g2=0;g2<sl[g].lines.length;g2++) it.push(sl[g].lines[g2].qty+' × '+sl[g].lines[g2].sku);
@@ -512,7 +515,7 @@ function wireDocs(){
     DD.row={sku:k, mode:m, qty:1, price:ddPrice(ddState(),k), pay:'Venmo', who:'', whose:'joeltruck', link:'', date:ddToday()}; DD.panel=null; paintDocs(); };
   var qq=$('#dd-q-qty'); if(qq) qq.onchange=function(){ DD.row.qty=this.value; paintDocs(); };
   var qp=$('#dd-q-price'); if(qp) qp.onchange=function(){ DD.row.price=this.value; paintDocs(); };
-  var qy=$('#dd-q-pay'); if(qy) qy.onchange=function(){ DD.row.pay=this.value; };
+  var qy=$('#dd-q-pay'); if(qy) qy.onchange=function(){ DD.row.pay=this.value; paintDocs(); };
   var qw=$('#dd-q-who'); if(qw) qw.oninput=function(){ DD.row.who=this.value; };
   var qo=$('#dd-q-whose'); if(qo) qo.onchange=function(){ DD.row.whose=this.value; paintDocs(); };
   var ql=$('#dd-q-link'); if(ql) ql.onchange=function(){ DD.row.link=this.value; paintDocs(); };
